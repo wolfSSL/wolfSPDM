@@ -36,6 +36,12 @@ target without a clock, or before time sync, define
 `NO_ASN_TIME` or `NO_ASN_TIME_CHECK` skips them too. Chain signature, Key
 Usage, and CA path length checks still apply.
 
+Builds that sign with a long-term identity key (`WOLFSPDM_RESPONDER`, and
+`WOLFSPDM_MUTUAL_AUTH`, which TCG and the wolfTPM profile turn on) require
+wolfSSL's `ECC_TIMING_RESISTANT`. wolfSSL's default `--enable-harden` sets
+it. A `user_settings.h` build must define it, or the build stops with an
+`#error`.
+
 ## wolfTPM build profile
 
 Built inside wolfTPM (`WOLFTPM_SPDM`), `WOLFSPDM_PROFILE_TPM` is implied, and

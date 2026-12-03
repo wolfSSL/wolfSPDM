@@ -616,7 +616,8 @@ static int wolfSPDM_CertKey(const byte* der, word32 derSz,
     int rc;
 
     wc_InitDecodedCert(&cert, der, derSz, NULL);
-    /* The parse checks dates. CertSignedBy verifies the issuer's signature. */
+    /* CA_TYPE even for the leaf: VERIFY checks dates without a CertManager
+     * issuer lookup. CertSignedBy verifies the issuer's signature. */
     rc = wc_ParseCert(&cert, CA_TYPE, verify, NULL);
     if (rc != 0) {
         rc = (rc == ASN_BEFORE_DATE_E || rc == ASN_AFTER_DATE_E) ?

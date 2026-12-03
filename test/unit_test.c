@@ -6619,9 +6619,10 @@ static int g_peerRejects;
 static int g_peerGarble;     /* corrupt the next secured response */
 static byte g_peerRejectCode; /* ErrorCode when rejecting, else Busy */
 static int g_peerClearReply; /* answer the next secured request in clear */
-static int g_peerRejectVerify; /* refuse KEY_UPDATE VerifyNewKey */
 
 #ifndef WOLFSPDM_NO_KEY_UPDATE
+static int g_peerRejectVerify; /* refuse KEY_UPDATE VerifyNewKey */
+
 static void test_swap(byte* a, byte* b, word32 sz)
 {
     word32 i;

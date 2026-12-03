@@ -5565,7 +5565,7 @@ static int test_get_certificate_portions(void)
     };
     word32 i;
     word32 mark;
-    int exchanges;
+    word32 exchanges;
     static TEST_CERT_RSP r;
 #ifndef WOLFSPDM_NO_CHALLENGE
     byte want[WOLFSPDM_HASH_SIZE];

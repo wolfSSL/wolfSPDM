@@ -142,9 +142,10 @@ static int wolfSPDM_KeyExchangeEx(WOLFSPDM_CTX* ctx, int revalidate)
         (void)revalidate;
     #endif
     }
-    if (rc == WOLFSPDM_SUCCESS) {
-        rc = wolfSPDM_BuildKeyExchange(ctx, txBuf, &txSz);
+    if (rc != WOLFSPDM_SUCCESS) {
+        return rc;
     }
+    rc = wolfSPDM_BuildKeyExchange(ctx, txBuf, &txSz);
 #ifndef WOLFSPDM_NO_CHALLENGE
     /* KEY_EXCHANGE drops DIGESTS and CERTIFICATE from M1 */
     if (rc == WOLFSPDM_SUCCESS && ctx->m1State != WOLFSPDM_RUN_NONE) {
@@ -164,7 +165,10 @@ static int wolfSPDM_KeyExchangeEx(WOLFSPDM_CTX* ctx, int revalidate)
         wolfSPDM_DebugPrint(ctx, "KEY_EXCHANGE_RSP: received %u bytes\n", rxSz);
         rc = wolfSPDM_ParseKeyExchangeRsp(ctx, rxBuf, rxSz);
     }
-    if (rc != WOLFSPDM_SUCCESS && ctx != NULL && ctx->transcriptLen > mark) {
+    else if (ctx->flags.ephemeralKeyInit) {
+        wolfSPDM_ClearHandshakeSecrets(ctx);
+    }
+    if (rc != WOLFSPDM_SUCCESS && ctx->transcriptLen > mark) {
         ctx->transcriptLen = mark;
     }
 
@@ -376,6 +380,9 @@ int wolfSPDM_KeyUpdate(WOLFSPDM_CTX* ctx, int updateAll)
     }
     if (rc == WOLFSPDM_SUCCESS) {
         rc = wolfSPDM_SendReceive(ctx, encBuf, encSz, rawBuf, &rawSz);
+    }
+    if (rc == WOLFSPDM_SUCCESS && wolfSPDM_ClearPeerError(ctx, rawBuf, rawSz)) {
+        rc = WOLFSPDM_E_PEER_ERROR;
     }
     /* A rejection arrives under the current keys, an UpdateAllKeys ACK under
      * the new ones, so keys rotate only once the response proves it */

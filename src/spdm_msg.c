@@ -480,13 +480,13 @@ int wolfSPDM_CheckResponse(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz,
 int wolfSPDM_FinishRspLen(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz,
     word32* rspMsgLen)
 {
-    word16 opaqueLen;
-
     if (ctx->spdmVersion != 0 && buf[0] != ctx->spdmVersion) {
         return WOLFSPDM_E_BAD_STATE;
     }
     *rspMsgLen = 4;
     if (ctx->spdmVersion >= SPDM_VERSION_14) {
+        word16 opaqueLen;
+
         if (bufSz < 6) {
             return WOLFSPDM_E_BUFFER_SMALL;
         }
@@ -576,7 +576,8 @@ int wolfSPDM_ParseVersion(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
     return WOLFSPDM_SUCCESS;
 }
 
-int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
+static int wolfSPDM_ProcessKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf,
+    word32 bufSz)
 {
     word32 exSz = WOLFSPDM_ECC_POINT_SIZE;
     word32 sigSz;
@@ -680,13 +681,22 @@ int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufS
         ctx->state = WOLFSPDM_STATE_KEY_EX;
     }
     else if (haveSharedSecret) {
-        wolfSPDM_ClearHandshakeSecrets(ctx);
         wolfSPDM_ClearTrafficKeys(ctx);
         ctx->state = WOLFSPDM_STATE_ERROR;
     }
 
     wc_ForceZero(expectedHmac, sizeof(expectedHmac));
     wc_ForceZero(th1SigHash, sizeof(th1SigHash));
+    return rc;
+}
+
+int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
+{
+    int rc = wolfSPDM_ProcessKeyExchangeRsp(ctx, buf, bufSz);
+
+    if (rc != WOLFSPDM_SUCCESS && ctx != NULL && ctx->flags.ephemeralKeyInit) {
+        wolfSPDM_ClearHandshakeSecrets(ctx);
+    }
     return rc;
 }
 

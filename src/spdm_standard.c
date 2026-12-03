@@ -590,7 +590,9 @@ static int wolfSPDM_CheckCertUsage(const DecodedCert* cert,
     }
     else {
         /* RFC 5280 counts non-self-issued intermediate CAs. */
-        if (role == WOLFSPDM_CERT_INTERMEDIATE && !cert->selfSigned) {
+        if (role == WOLFSPDM_CERT_INTERMEDIATE &&
+                XMEMCMP(cert->issuerHash, cert->subjectHash,
+                    sizeof(cert->issuerHash)) != 0) {
             if (*pathLen == 0) {
                 return WOLFSPDM_E_CERT_FAIL;
             }

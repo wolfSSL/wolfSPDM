@@ -509,7 +509,7 @@ int wolfSPDM_DecryptMessage(WOLFSPDM_CTX* ctx,
     if (ctx->state != WOLFSPDM_STATE_CONNECTED) {
         return WOLFSPDM_E_NOT_CONNECTED;
     }
-    return wolfSPDM_DecryptRecord(ctx, 0, enc, encSz, plain, plainSz);
+    return wolfSPDM_DecryptInternal(ctx, enc, encSz, plain, plainSz);
 }
 
 static int wolfSPDM_AppDataReady(const WOLFSPDM_CTX* ctx)

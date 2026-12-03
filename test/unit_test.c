@@ -2184,6 +2184,8 @@ static int test_key_exchange_preserves_transcript_on_io_failure(void)
         "Failed key exchange should preserve the transcript length");
     ASSERT_EQ(XMEMCMP(ctx->transcript, transcript, sizeof(transcript)), 0,
         "Failed key exchange should preserve the transcript bytes");
+    TEST_ASSERT(test_handshake_secrets_cleared(ctx),
+        "Transport failure releases the handshake keys");
 
     TEST_CTX_FREE();
     TEST_PASS();
@@ -2331,10 +2333,13 @@ static int test_disconnect_states(void)
     ASSERT_EQ(ctx->rspSeqNum, 0, "response sequence reset on connect");
 
     /* A 4-byte SPDM ERROR is reported as such, not as a short buffer */
+    ASSERT_SUCCESS(wolfSPDM_GenerateEphemeralKey(ctx));
     ASSERT_EQ(wolfSPDM_ParseKeyExchangeRsp(ctx, err, sizeof(err)),
         WOLFSPDM_E_PEER_ERROR, "short ERROR to KEY_EXCHANGE");
     ASSERT_EQ(wolfSPDM_GetLastPeerError(ctx), SPDM_ERROR_BUSY,
         "peer error recorded");
+    TEST_ASSERT(test_handshake_secrets_cleared(ctx),
+        "Rejected key exchange releases the ephemeral key");
     ASSERT_EQ(wolfSPDM_ParseVersion(ctx, err, sizeof(err)),
         WOLFSPDM_E_PEER_ERROR, "short ERROR to GET_VERSION");
     err[1] = SPDM_KEY_EXCHANGE_RSP;
@@ -6207,8 +6212,10 @@ static int test_mlkem_key_exchange(void)
     rsp[1] = SPDM_KEY_EXCHANGE_RSP;
     ASSERT_EQ(wolfSPDM_ParseKeyExchangeRsp(ctx, rsp, sizeof(rsp)),
         WOLFSPDM_E_BUFFER_SMALL, "ciphertext past the response");
+    TEST_ASSERT(test_handshake_secrets_cleared(ctx),
+        "Rejected ML-KEM response releases the key and shared secret");
 
-    /* Renegotiating ECDHE replaces the ML-KEM key */
+    /* A fresh ECDHE exchange can follow the rejected response */
     ctx->kemAlgSel = 0;
     reqSz = sizeof(req);
     ASSERT_SUCCESS(wolfSPDM_BuildKeyExchange(ctx, req, &reqSz));
@@ -7272,6 +7279,18 @@ static int test_peer_decrypt_error_ends_session(void)
 #ifndef WOLFSPDM_NO_APP_DATA
     ASSERT_SUCCESS(wolfSPDM_Init(ctx));
     test_session_loopback(ctx);
+    rspSz = sizeof(rsp);
+    ASSERT_SUCCESS(test_unsolicited_decrypt_error_io(ctx, NULL, 0, rsp,
+        &rspSz, NULL));
+    ASSERT_SUCCESS(wolfSPDM_DecryptMessage(ctx, rsp, rspSz, data, &dataSz));
+    TEST_ASSERT(test_session_retired(ctx),
+        "DecryptMessage retires the session on authenticated DecryptError");
+    wolfSPDM_Free(&g_peer);
+    TEST_CTX_FREE();
+
+    ASSERT_SUCCESS(wolfSPDM_Init(ctx));
+    test_session_loopback(ctx);
+    dataSz = sizeof(data);
     ASSERT_SUCCESS(wolfSPDM_SetIO(ctx, test_unsolicited_decrypt_error_io,
         NULL));
     ASSERT_EQ(wolfSPDM_ReceiveData(ctx, data, &dataSz), WOLFSPDM_E_PEER_ERROR,
@@ -7367,6 +7386,14 @@ static int test_key_update_loopback(void)
     ASSERT_EQ(ctx->reqSeqNum, reqSeq + 1, "Sequence must advance");
     ASSERT_EQ(wolfSPDM_KeyUpdate(ctx, 0), WOLFSPDM_E_PEER_ERROR,
         "Rejected UpdateKey should fail");
+    ctx->lastPeerErrorCode = 0;
+    g_peerClearReply = 1;
+    reqSeq = ctx->reqSeqNum;
+    ASSERT_EQ(wolfSPDM_KeyUpdate(ctx, 1), WOLFSPDM_E_PEER_ERROR,
+        "Cleartext rejection of UpdateAllKeys");
+    ASSERT_EQ(wolfSPDM_GetLastPeerError(ctx), SPDM_ERROR_BUSY,
+        "Cleartext KEY_UPDATE rejection code");
+    ASSERT_EQ(ctx->reqSeqNum, reqSeq + 1, "Request sequence must advance");
     ASSERT_EQ(memcmp(reqKey, ctx->reqDataKey, sizeof(reqKey)), 0,
         "Rejected update should keep the request key");
     ASSERT_EQ(memcmp(rspKey, ctx->rspDataKey, sizeof(rspKey)), 0,

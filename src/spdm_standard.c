@@ -607,7 +607,8 @@ static int wolfSPDM_CheckCertUsage(const DecodedCert* cert,
 static int wolfSPDM_CertKey(const byte* der, word32 derSz,
     WOLFSPDM_CERT_KEY* key, WOLFSPDM_CERT_ROLE role, word32* pathLen)
 {
-#if defined(NO_ASN_TIME) || defined(NO_ASN_TIME_CHECK)
+#if defined(NO_ASN_TIME) || defined(NO_ASN_TIME_CHECK) || \
+    defined(WOLFSPDM_NO_CERT_DATE_CHECK)
     const int verify = NO_VERIFY;
 #else
     const int verify = VERIFY;

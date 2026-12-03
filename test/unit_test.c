@@ -5468,6 +5468,11 @@ static int test_validate_cert_chain(void)
 static int test_certificate_validity(void)
 {
     const time_t original = g_certificateTime;
+#ifdef WOLFSPDM_NO_CERT_DATE_CHECK
+    const int dateRc = WOLFSPDM_SUCCESS;
+#else
+    const int dateRc = WOLFSPDM_E_CERT_FAIL;
+#endif
     int rc;
     TEST_CTX_SETUP_V12();
 
@@ -5480,15 +5485,17 @@ static int test_certificate_validity(void)
     g_certificateTime = 1767225600; /* 2026-01-01 UTC */
     rc = wolfSPDM_ValidateCertChain(ctx);
     g_certificateTime = original;
-    ASSERT_EQ(rc, WOLFSPDM_E_CERT_FAIL, "Certificate is not yet valid");
-    ASSERT_EQ(ctx->flags.hasRspPubKey, 0, "Discard the cached leaf");
+    ASSERT_EQ(rc, dateRc, "Certificate is not yet valid");
+    ASSERT_EQ(ctx->flags.hasRspPubKey, dateRc == WOLFSPDM_SUCCESS,
+        "Keep the leaf only when dates are not checked");
 
     ASSERT_SUCCESS(wolfSPDM_ValidateCertChain(ctx));
     g_certificateTime = 2114380800; /* 2037-01-01 UTC */
     rc = wolfSPDM_ValidateCertChain(ctx);
     g_certificateTime = original;
-    ASSERT_EQ(rc, WOLFSPDM_E_CERT_FAIL, "Certificate has expired");
-    ASSERT_EQ(ctx->flags.hasRspPubKey, 0, "Discard the cached leaf");
+    ASSERT_EQ(rc, dateRc, "Certificate has expired");
+    ASSERT_EQ(ctx->flags.hasRspPubKey, dateRc == WOLFSPDM_SUCCESS,
+        "Keep the leaf only when dates are not checked");
 
     TEST_CTX_FREE();
     TEST_PASS();

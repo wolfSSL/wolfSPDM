@@ -118,6 +118,9 @@ jobs:
           - variant: no-app-data
             configure: '--disable-app-data'
             forbid: tpm
+          - variant: no-cert-date
+            configure: 'CFLAGS=-DWOLFSPDM_NO_CERT_DATE_CHECK'
+            forbid: tpm
           - variant: lean
             configure: '--disable-cert --disable-heartbeat --disable-key-update --disable-app-data'
             forbid: tpm

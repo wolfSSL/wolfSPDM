@@ -456,6 +456,52 @@ int wolfSPDM_BuildEndSession(WOLFSPDM_CTX* ctx, byte* buf, word32* bufSz)
     return wolfSPDM_BuildSimpleMsg(ctx, SPDM_END_SESSION, buf, bufSz);
 }
 
+int wolfSPDM_CheckResponse(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz,
+    byte expected, int fallbackErr)
+{
+    int ec;
+
+    if (buf[1] != expected) {
+        if (wolfSPDM_CheckError(buf, bufSz, &ec)) {
+            ctx->lastPeerErrorCode = (byte)ec;
+            wolfSPDM_DebugPrint(ctx, "SPDM error: 0x%02x\n", ec);
+            return WOLFSPDM_E_PEER_ERROR;
+        }
+        return fallbackErr;
+    }
+    if (expected != SPDM_VERSION && ctx->spdmVersion != 0 &&
+            buf[0] != ctx->spdmVersion) {
+        return fallbackErr;
+    }
+    return WOLFSPDM_SUCCESS;
+}
+
+/* FINISH_RSP and PSK_FINISH_RSP: header(4) [+ OpaqueLength(2) + Opaque, 1.4] */
+int wolfSPDM_FinishRspLen(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz,
+    word32* rspMsgLen)
+{
+    word16 opaqueLen;
+
+    if (ctx->spdmVersion != 0 && buf[0] != ctx->spdmVersion) {
+        return WOLFSPDM_E_BAD_STATE;
+    }
+    *rspMsgLen = 4;
+    if (ctx->spdmVersion >= SPDM_VERSION_14) {
+        if (bufSz < 6) {
+            return WOLFSPDM_E_BUFFER_SMALL;
+        }
+        opaqueLen = SPDM_Get16LE(&buf[4]);
+        if (opaqueLen > WOLFSPDM_FINISH_OPAQUE_MAX) {
+            return WOLFSPDM_E_INVALID_ARG;
+        }
+        *rspMsgLen = 4 + 2 + (word32)opaqueLen;
+        if (bufSz < *rspMsgLen) {
+            return WOLFSPDM_E_BUFFER_SMALL;
+        }
+    }
+    return WOLFSPDM_SUCCESS;
+}
+
 int wolfSPDM_CheckError(const byte* buf, word32 bufSz, int* errorCode)
 {
     if (buf == NULL || bufSz < 4) {
@@ -635,10 +681,7 @@ int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufS
     }
     else if (haveSharedSecret) {
         wolfSPDM_ClearHandshakeSecrets(ctx);
-        wc_ForceZero(ctx->reqDataKey, sizeof(ctx->reqDataKey));
-        wc_ForceZero(ctx->rspDataKey, sizeof(ctx->rspDataKey));
-        wc_ForceZero(ctx->reqDataIv, sizeof(ctx->reqDataIv));
-        wc_ForceZero(ctx->rspDataIv, sizeof(ctx->rspDataIv));
+        wolfSPDM_ClearTrafficKeys(ctx);
         ctx->state = WOLFSPDM_STATE_ERROR;
     }
 
@@ -653,28 +696,12 @@ int wolfSPDM_ParseFinishRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
 
     if (buf[1] == SPDM_FINISH_RSP) {
         int addRc;
-        word32 rspMsgLen = 4;
+        word32 rspMsgLen;
 
-        if (ctx->spdmVersion != 0 && buf[0] != ctx->spdmVersion) {
-            return WOLFSPDM_E_BAD_STATE;
+        addRc = wolfSPDM_FinishRspLen(ctx, buf, bufSz, &rspMsgLen);
+        if (addRc != WOLFSPDM_SUCCESS) {
+            return addRc;
         }
-
-        /* SPDM 1.4 adds OpaqueLength(2) + OpaqueData(var) to FINISH_RSP */
-        if (ctx->spdmVersion >= SPDM_VERSION_14) {
-            word16 opaqueLen;
-            if (bufSz < 6) {
-                return WOLFSPDM_E_BUFFER_SMALL;
-            }
-            opaqueLen = SPDM_Get16LE(&buf[4]);
-            if (opaqueLen > WOLFSPDM_FINISH_OPAQUE_MAX) {
-                return WOLFSPDM_E_INVALID_ARG;
-            }
-            rspMsgLen = 4 + 2 + opaqueLen;
-            if (bufSz < rspMsgLen) {
-                return WOLFSPDM_E_BUFFER_SMALL;
-            }
-        }
-
         /* Add FINISH_RSP (header + OpaqueData for 1.4) to transcript */
         addRc = wolfSPDM_TranscriptAdd(ctx, buf, rspMsgLen);
         if (addRc != WOLFSPDM_SUCCESS) {

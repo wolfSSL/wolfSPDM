@@ -175,10 +175,7 @@ int wolfSPDM_DeriveFromHandshakeSecret(WOLFSPDM_CTX* ctx,
         wc_ForceZero(ctx->rspHsSecret, sizeof(ctx->rspHsSecret));
         wc_ForceZero(ctx->reqFinishedKey, sizeof(ctx->reqFinishedKey));
         wc_ForceZero(ctx->rspFinishedKey, sizeof(ctx->rspFinishedKey));
-        wc_ForceZero(ctx->reqDataKey, sizeof(ctx->reqDataKey));
-        wc_ForceZero(ctx->rspDataKey, sizeof(ctx->rspDataKey));
-        wc_ForceZero(ctx->reqDataIv, sizeof(ctx->reqDataIv));
-        wc_ForceZero(ctx->rspDataIv, sizeof(ctx->rspDataIv));
+        wolfSPDM_ClearTrafficKeys(ctx);
     }
 
     return rc;
@@ -208,6 +205,14 @@ int wolfSPDM_DeriveHandshakeKeys(WOLFSPDM_CTX* ctx, const byte* th1Hash)
 }
 
 /* PSK key derivation moved to spdm_psk.c */
+
+void wolfSPDM_ClearTrafficKeys(WOLFSPDM_CTX* ctx)
+{
+    wc_ForceZero(ctx->reqDataKey, sizeof(ctx->reqDataKey));
+    wc_ForceZero(ctx->rspDataKey, sizeof(ctx->rspDataKey));
+    wc_ForceZero(ctx->reqDataIv, sizeof(ctx->reqDataIv));
+    wc_ForceZero(ctx->rspDataIv, sizeof(ctx->rspDataIv));
+}
 
 void wolfSPDM_ClearHandshakeSecrets(WOLFSPDM_CTX* ctx)
 {

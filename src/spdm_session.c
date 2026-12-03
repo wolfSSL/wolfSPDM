@@ -416,8 +416,7 @@ int wolfSPDM_KeyUpdate(WOLFSPDM_CTX* ctx, int updateAll)
         else {
             /* The peer acknowledged the update. Retire the session when
              * we cannot install the new keys. */
-            wolfSPDM_ResetSession(ctx);
-            ctx->state = WOLFSPDM_STATE_ERROR;
+            wolfSPDM_RetireSession(ctx);
         }
     }
 
@@ -437,8 +436,7 @@ int wolfSPDM_KeyUpdate(WOLFSPDM_CTX* ctx, int updateAll)
     }
     /* DSP0274: an unconfirmed new key is retried or ends the session */
     if (rc != WOLFSPDM_SUCCESS && verifying) {
-        wolfSPDM_ResetSession(ctx);
-        ctx->state = WOLFSPDM_STATE_ERROR;
+        wolfSPDM_RetireSession(ctx);
     }
 
     wc_ForceZero(saved, sizeof(saved));

@@ -259,10 +259,7 @@ word32 wolfSPDM_RespGetIdentityKey(const WOLFSPDM_RESP_CTX* ctx,
 /* Wipe session keys, handshake secrets and the ephemeral key */
 static void RespClearSessionKeys(WOLFSPDM_RESP_CTX* ctx)
 {
-    wc_ForceZero(ctx->ctx.reqDataKey, sizeof(ctx->ctx.reqDataKey));
-    wc_ForceZero(ctx->ctx.rspDataKey, sizeof(ctx->ctx.rspDataKey));
-    wc_ForceZero(ctx->ctx.reqDataIv, sizeof(ctx->ctx.reqDataIv));
-    wc_ForceZero(ctx->ctx.rspDataIv, sizeof(ctx->ctx.rspDataIv));
+    wolfSPDM_ClearTrafficKeys(&ctx->ctx);
     wolfSPDM_ClearHandshakeSecrets(&ctx->ctx);
 #ifndef WOLFSPDM_NO_KEY_UPDATE
     wc_ForceZero(ctx->ctx.reqAppSecret, sizeof(ctx->ctx.reqAppSecret));

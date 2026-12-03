@@ -200,8 +200,7 @@ int wolfSPDM_ParsePskExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf,
         ctx->state = WOLFSPDM_STATE_KEY_EX;
     }
     else if (usedPsk) {
-        wolfSPDM_ResetSession(ctx);
-        ctx->state = WOLFSPDM_STATE_ERROR;
+        wolfSPDM_RetireSession(ctx);
     }
 
     wc_ForceZero(expectedHmac, sizeof(expectedHmac));
@@ -275,28 +274,12 @@ int wolfSPDM_ParsePskFinishRsp(WOLFSPDM_CTX* ctx, const byte* buf,
 
     if (buf[1] == SPDM_PSK_FINISH_RSP) {
         int addRc;
-        word32 rspMsgLen = 4;
+        word32 rspMsgLen;
 
-        if (ctx->spdmVersion != 0 && buf[0] != ctx->spdmVersion) {
-            return WOLFSPDM_E_BAD_STATE;
+        addRc = wolfSPDM_FinishRspLen(ctx, buf, bufSz, &rspMsgLen);
+        if (addRc != WOLFSPDM_SUCCESS) {
+            return addRc;
         }
-
-        /* SPDM 1.4 adds OpaqueDataLength(2) + OpaqueData(var) */
-        if (ctx->spdmVersion >= SPDM_VERSION_14) {
-            word16 opaqueLen;
-            if (bufSz < 6) {
-                return WOLFSPDM_E_BUFFER_SMALL;
-            }
-            opaqueLen = SPDM_Get16LE(&buf[4]);
-            if (opaqueLen > WOLFSPDM_FINISH_OPAQUE_MAX) {
-                return WOLFSPDM_E_INVALID_ARG;
-            }
-            rspMsgLen = 4 + 2 + opaqueLen;
-            if (bufSz < rspMsgLen) {
-                return WOLFSPDM_E_BUFFER_SMALL;
-            }
-        }
-
         addRc = wolfSPDM_TranscriptAdd(ctx, buf, rspMsgLen);
         if (addRc != WOLFSPDM_SUCCESS) {
             return addRc;
@@ -430,23 +413,22 @@ int wolfSPDM_ConnectPsk(WOLFSPDM_CTX* ctx)
 
         wolfSPDM_DebugPrint(ctx, "PSK Step 5: PSK_FINISH\n");
         rc = wolfSPDM_BuildPskFinish(ctx, finBuf, &finSz);
-    }
-    if (rc == WOLFSPDM_SUCCESS && finish) {
-        rc = wolfSPDM_EncryptInternal(ctx, finBuf, finSz, encBuf, &encSz);
-    }
-    if (rc == WOLFSPDM_SUCCESS && finish) {
-        rc = wolfSPDM_SendReceive(ctx, encBuf, encSz, rxBuf, &rxSz);
-    }
-    if (rc == WOLFSPDM_SUCCESS && finish && rxSz >= 4 &&
-            rxBuf[0] == ctx->spdmVersion && rxBuf[1] == SPDM_ERROR) {
-        ctx->lastPeerErrorCode = rxBuf[2];
-        rc = WOLFSPDM_E_PEER_ERROR;
-    }
-    if (rc == WOLFSPDM_SUCCESS && finish) {
-        rc = wolfSPDM_DecryptInternal(ctx, rxBuf, rxSz, decBuf, &decSz);
-    }
-    if (rc == WOLFSPDM_SUCCESS && finish) {
-        rc = wolfSPDM_ParsePskFinishRsp(ctx, decBuf, decSz);
+        if (rc == WOLFSPDM_SUCCESS) {
+            rc = wolfSPDM_EncryptInternal(ctx, finBuf, finSz, encBuf, &encSz);
+        }
+        if (rc == WOLFSPDM_SUCCESS) {
+            rc = wolfSPDM_SendReceive(ctx, encBuf, encSz, rxBuf, &rxSz);
+        }
+        if (rc == WOLFSPDM_SUCCESS &&
+                wolfSPDM_ClearPeerError(ctx, rxBuf, rxSz)) {
+            rc = WOLFSPDM_E_PEER_ERROR;
+        }
+        if (rc == WOLFSPDM_SUCCESS) {
+            rc = wolfSPDM_DecryptInternal(ctx, rxBuf, rxSz, decBuf, &decSz);
+        }
+        if (rc == WOLFSPDM_SUCCESS) {
+            rc = wolfSPDM_ParsePskFinishRsp(ctx, decBuf, decSz);
+        }
     }
 
     /* Derive application data keys */
@@ -460,8 +442,7 @@ int wolfSPDM_ConnectPsk(WOLFSPDM_CTX* ctx)
             "SessionID=0x%08x\n", ctx->sessionId);
     }
     else {
-        wolfSPDM_ResetSession(ctx);
-        ctx->state = WOLFSPDM_STATE_ERROR;
+        wolfSPDM_RetireSession(ctx);
     }
 
     /* Always zero sensitive stack buffers */

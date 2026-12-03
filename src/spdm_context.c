@@ -436,10 +436,7 @@ void wolfSPDM_ResetSession(WOLFSPDM_CTX* ctx)
     ctx->mutAuthRequested = 0;
     ctx->reqSlotIdParam = 0;
     /* App data keys */
-    wc_ForceZero(ctx->reqDataKey, sizeof(ctx->reqDataKey));
-    wc_ForceZero(ctx->rspDataKey, sizeof(ctx->rspDataKey));
-    wc_ForceZero(ctx->reqDataIv, sizeof(ctx->reqDataIv));
-    wc_ForceZero(ctx->rspDataIv, sizeof(ctx->rspDataIv));
+    wolfSPDM_ClearTrafficKeys(ctx);
 #ifndef WOLFSPDM_NO_KEY_UPDATE
     wc_ForceZero(ctx->reqAppSecret, sizeof(ctx->reqAppSecret));
     wc_ForceZero(ctx->rspAppSecret, sizeof(ctx->rspAppSecret));
@@ -460,6 +457,12 @@ void wolfSPDM_ResetSession(WOLFSPDM_CTX* ctx)
 #if !defined(WOLFSPDM_NO_MEAS) || !defined(WOLFSPDM_NO_CHALLENGE)
     wolfSPDM_AttestFree(ctx);
 #endif
+}
+
+void wolfSPDM_RetireSession(WOLFSPDM_CTX* ctx)
+{
+    wolfSPDM_ResetSession(ctx);
+    ctx->state = WOLFSPDM_STATE_ERROR;
 }
 
 int wolfSPDM_Disconnect(WOLFSPDM_CTX* ctx)

@@ -951,8 +951,7 @@ int wolfSPDM_ConnectStandard(WOLFSPDM_CTX* ctx)
     wolfSPDM_DebugPrint(ctx, "FINISH\n");
     rc = wolfSPDM_Finish(ctx);
     if (rc != WOLFSPDM_SUCCESS) {
-        wolfSPDM_ResetSession(ctx);
-        ctx->state = WOLFSPDM_STATE_ERROR;
+        wolfSPDM_RetireSession(ctx);
         return rc;
     }
 

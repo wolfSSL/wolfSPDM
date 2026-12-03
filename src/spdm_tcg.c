@@ -785,8 +785,7 @@ int wolfSPDM_ConnectTCG(WOLFSPDM_CTX* ctx)
         rc = wolfSPDM_Finish(ctx);
     }
     if (rc != WOLFSPDM_SUCCESS) {
-        wolfSPDM_ResetSession(ctx);
-        ctx->state = WOLFSPDM_STATE_ERROR;
+        wolfSPDM_RetireSession(ctx);
         return rc;
     }
 

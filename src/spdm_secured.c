@@ -395,8 +395,7 @@ static void wolfSPDM_CheckSessionEnd(WOLFSPDM_CTX* ctx, const byte* msg,
 
     if (wolfSPDM_CheckError(msg, msgSz, &errorCode) &&
             errorCode == SPDM_ERROR_DECRYPT_ERROR) {
-        wolfSPDM_ResetSession(ctx);
-        ctx->state = WOLFSPDM_STATE_ERROR;
+        wolfSPDM_RetireSession(ctx);
     }
 }
 

@@ -490,20 +490,14 @@ static WC_INLINE void wolfSPDM_BuildIV(byte* iv, const byte* baseIv,
 
 /* ----- Response Code Check Macro ----- */
 
+WOLFSPDM_LOCAL int wolfSPDM_CheckResponse(WOLFSPDM_CTX* ctx, const byte* buf,
+    word32 bufSz, byte expected, int fallbackErr);
 #define SPDM_CHECK_RESPONSE(ctx, buf, bufSz, expected, fallbackErr) \
     do { \
-        if ((buf)[1] != (expected)) { \
-            int _ec; \
-            if (wolfSPDM_CheckError((buf), (bufSz), &_ec)) { \
-                (ctx)->lastPeerErrorCode = (byte)_ec; \
-                wolfSPDM_DebugPrint((ctx), "SPDM error: 0x%02x\n", _ec); \
-                return WOLFSPDM_E_PEER_ERROR; \
-            } \
-            return (fallbackErr); \
-        } \
-        if ((expected) != SPDM_VERSION && (ctx)->spdmVersion != 0 && \
-                (buf)[0] != (ctx)->spdmVersion) { \
-            return (fallbackErr); \
+        int _crc = wolfSPDM_CheckResponse((ctx), (buf), (bufSz), \
+            (expected), (fallbackErr)); \
+        if (_crc != WOLFSPDM_SUCCESS) { \
+            return _crc; \
         } \
     } while (0)
 
@@ -554,6 +548,10 @@ WOLFSPDM_API int wolfSPDM_MlKemDecapsulate(WOLFSPDM_CTX* ctx, const byte* ct,
 WOLFSPDM_API int wolfSPDM_DeriveHandshakeKeys(WOLFSPDM_CTX* ctx, const byte* th1Hash);
 WOLFSPDM_API int wolfSPDM_DeriveFromHandshakeSecret(WOLFSPDM_CTX* ctx, const byte* th1Hash);
 WOLFSPDM_LOCAL void wolfSPDM_ClearHandshakeSecrets(WOLFSPDM_CTX* ctx);
+WOLFSPDM_LOCAL void wolfSPDM_ClearTrafficKeys(WOLFSPDM_CTX* ctx);
+WOLFSPDM_LOCAL void wolfSPDM_RetireSession(WOLFSPDM_CTX* ctx);
+WOLFSPDM_LOCAL int wolfSPDM_FinishRspLen(WOLFSPDM_CTX* ctx, const byte* buf,
+    word32 bufSz, word32* rspMsgLen);
 WOLFSPDM_API int wolfSPDM_DeriveAppDataKeys(WOLFSPDM_CTX* ctx);
 WOLFSPDM_API int wolfSPDM_HkdfExpandLabel(byte spdmVersion, const byte* secret, word32 secretSz,
     const char* label, const byte* context, word32 contextSz,

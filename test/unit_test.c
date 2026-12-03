@@ -2351,6 +2351,8 @@ static int test_disconnect_states(void)
 
 static int test_build_tcg_clear_message(void)
 {
+    static byte bigPayload[WOLFSPDM_MAX_MSG_SIZE + 1];
+    static byte bigFrame[WOLFSPDM_TCG_HEADER_SIZE + WOLFSPDM_MAX_MSG_SIZE + 1];
     byte outBuf[64];
     const word32 frameSz = WOLFSPDM_TCG_HEADER_SIZE + 4;
     int rc;
@@ -2374,6 +2376,13 @@ static int test_build_tcg_clear_message(void)
     ASSERT_EQ(wolfSPDM_BuildTcgClearMessage(ctx, (const byte*)"TEST", 4,
         outBuf, frameSz - 1), WOLFSPDM_E_BUFFER_SMALL,
         "Payload must fit after the header");
+    ASSERT_EQ(wolfSPDM_BuildTcgClearMessage(ctx, bigPayload,
+        WOLFSPDM_MAX_MSG_SIZE + 1, bigFrame, sizeof(bigFrame)),
+        WOLFSPDM_E_BUFFER_SMALL, "Payload above the SPDM message limit");
+    ASSERT_EQ(wolfSPDM_BuildTcgClearMessage(ctx, bigPayload,
+        WOLFSPDM_MAX_MSG_SIZE, bigFrame, sizeof(bigFrame)),
+        WOLFSPDM_TCG_HEADER_SIZE + WOLFSPDM_MAX_MSG_SIZE,
+        "Largest SPDM message fits a TCG frame");
 
     /* Valid build: 16 header + 4 payload = 20 bytes */
     rc = wolfSPDM_BuildTcgClearMessage(ctx, (const byte*)"TEST", 4, outBuf,

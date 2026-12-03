@@ -29,7 +29,6 @@
 
 #ifdef WOLFSPDM_TCG
 
-#include <limits.h>
 #include <wolfspdm/spdm_tcg.h>
 
 /* VENDOR_DEFINED responses use the same payload layout as requests. */
@@ -204,7 +203,7 @@ int wolfSPDM_BuildTcgClearMessage(
 
     if (outBufSz < WOLFSPDM_TCG_HEADER_SIZE ||
             spdmPayloadSz > outBufSz - WOLFSPDM_TCG_HEADER_SIZE ||
-            spdmPayloadSz > (word32)(INT_MAX - WOLFSPDM_TCG_HEADER_SIZE)) {
+            spdmPayloadSz > WOLFSPDM_MAX_MSG_SIZE) {
         return WOLFSPDM_E_BUFFER_SMALL;
     }
 

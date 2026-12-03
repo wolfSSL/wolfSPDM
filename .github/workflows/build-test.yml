@@ -103,6 +103,9 @@ jobs:
           - variant: tcg-pure
             configure: '--enable-nuvoton --enable-nations --enable-responder --disable-mctp'
             forbid: std
+          - variant: tpm-profile
+            configure: '--disable-mctp --enable-tcg --enable-psk --enable-nuvoton --enable-nations CFLAGS=-DWOLFSPDM_PROFILE_TPM'
+            forbid: std
           - variant: no-session-ext
             configure: '--disable-heartbeat --disable-key-update'
             forbid: tpm
@@ -114,6 +117,9 @@ jobs:
             forbid: tpm
           - variant: no-app-data
             configure: '--disable-app-data'
+            forbid: tpm
+          - variant: no-cert-date
+            configure: 'CFLAGS=-DWOLFSPDM_NO_CERT_DATE_CHECK'
             forbid: tpm
           - variant: lean
             configure: '--disable-cert --disable-heartbeat --disable-key-update --disable-app-data'

@@ -136,6 +136,14 @@ int wolfSPDM_BuildKeyExchange(WOLFSPDM_CTX* ctx, byte* buf, word32* bufSz)
     if (ctx == NULL) {
         return WOLFSPDM_E_INVALID_ARG;
     }
+#ifndef WOLFSPDM_NO_CERT
+    /* The standard binding defines no provisioned-key format for Ct, so a
+     * pin needs a retrieved chain to name a slot (DSP0274 KEY_EXCHANGE). */
+    if (!wolfSPDM_IsTcgMode(ctx) && ctx->flags.hasRspPubKey &&
+            !ctx->flags.rspKeyFromCert && ctx->certChainLen == 0) {
+        return WOLFSPDM_E_BAD_STATE;
+    }
+#endif
     wolfSPDM_KeyExOpaque(ctx, &opaque, &opaqueSz);
     if (opaque == NULL) {
         return WOLFSPDM_E_NOT_AVAILABLE;
@@ -448,6 +456,52 @@ int wolfSPDM_BuildEndSession(WOLFSPDM_CTX* ctx, byte* buf, word32* bufSz)
     return wolfSPDM_BuildSimpleMsg(ctx, SPDM_END_SESSION, buf, bufSz);
 }
 
+int wolfSPDM_CheckResponse(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz,
+    byte expected, int fallbackErr)
+{
+    int ec;
+
+    if (buf[1] != expected) {
+        if (wolfSPDM_CheckError(buf, bufSz, &ec)) {
+            ctx->lastPeerErrorCode = (byte)ec;
+            wolfSPDM_DebugPrint(ctx, "SPDM error: 0x%02x\n", ec);
+            return WOLFSPDM_E_PEER_ERROR;
+        }
+        return fallbackErr;
+    }
+    if (expected != SPDM_VERSION && ctx->spdmVersion != 0 &&
+            buf[0] != ctx->spdmVersion) {
+        return fallbackErr;
+    }
+    return WOLFSPDM_SUCCESS;
+}
+
+/* FINISH_RSP and PSK_FINISH_RSP: header(4) [+ OpaqueLength(2) + Opaque, 1.4] */
+int wolfSPDM_FinishRspLen(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz,
+    word32* rspMsgLen)
+{
+    if (ctx->spdmVersion != 0 && buf[0] != ctx->spdmVersion) {
+        return WOLFSPDM_E_BAD_STATE;
+    }
+    *rspMsgLen = 4;
+    if (ctx->spdmVersion >= SPDM_VERSION_14) {
+        word16 opaqueLen;
+
+        if (bufSz < 6) {
+            return WOLFSPDM_E_BUFFER_SMALL;
+        }
+        opaqueLen = SPDM_Get16LE(&buf[4]);
+        if (opaqueLen > WOLFSPDM_FINISH_OPAQUE_MAX) {
+            return WOLFSPDM_E_INVALID_ARG;
+        }
+        *rspMsgLen = 4 + 2 + (word32)opaqueLen;
+        if (bufSz < *rspMsgLen) {
+            return WOLFSPDM_E_BUFFER_SMALL;
+        }
+    }
+    return WOLFSPDM_SUCCESS;
+}
+
 int wolfSPDM_CheckError(const byte* buf, word32 bufSz, int* errorCode)
 {
     if (buf == NULL || bufSz < 4) {
@@ -470,16 +524,20 @@ int wolfSPDM_ParseVersion(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
     word32 i;
     byte highestVersion = 0;  /* No version found yet */
     byte maxVer;
+    int legacyCount;
 
     SPDM_CHECK_PARSE_OR_ERROR_ARGS(ctx, buf, bufSz, 6);
     SPDM_CHECK_RESPONSE(ctx, buf, bufSz, SPDM_VERSION, WOLFSPDM_E_VERSION_MISMATCH);
 
-    /* VersionNumberEntryCount is the one-byte field at offset 5 (byte 4
-     * reserved) per DSP0274; older wolfTPM responders placed it at
-     * offset 4, so fall back to that when offset 5 is zero.
-     * Offset 6+: VersionNumberEntry array (2 bytes each, LE) */
+    /* DSP0274 puts the count at offset 5; older wolfTPM responders used 4.
+     * Allow that only for TCG, which is all the TPM profile speaks. */
+#ifdef WOLFSPDM_PROFILE_TPM
+    legacyCount = 1;
+#else
+    legacyCount = wolfSPDM_IsTcgMode(ctx);
+#endif
     entryCount = buf[5];
-    if (entryCount == 0) {
+    if (entryCount == 0 && legacyCount) {
         entryCount = buf[4];
     }
 
@@ -518,7 +576,8 @@ int wolfSPDM_ParseVersion(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
     return WOLFSPDM_SUCCESS;
 }
 
-int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
+static int wolfSPDM_ProcessKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf,
+    word32 bufSz)
 {
     word32 exSz = WOLFSPDM_ECC_POINT_SIZE;
     word32 sigSz;
@@ -528,6 +587,7 @@ int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufS
     byte expectedHmac[WOLFSPDM_HASH_SIZE];
     const byte* signature;
     const byte* rspVerifyData;
+    int haveSharedSecret = 0;
     int rc;
 
     SPDM_CHECK_PARSE_OR_ERROR_ARGS(ctx, buf, bufSz, 140);
@@ -592,6 +652,7 @@ int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufS
             &buf[40 + WOLFSPDM_ECC_KEY_SIZE]);
     }
     if (rc == WOLFSPDM_SUCCESS) {
+        haveSharedSecret = 1;
         rc = wolfSPDM_TranscriptHash(ctx, ctx->th1);
     }
     if (rc == WOLFSPDM_SUCCESS) {
@@ -619,9 +680,23 @@ int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufS
         ctx->reqSlotIdParam = buf[7];
         ctx->state = WOLFSPDM_STATE_KEY_EX;
     }
+    else if (haveSharedSecret) {
+        wolfSPDM_ClearTrafficKeys(ctx);
+        ctx->state = WOLFSPDM_STATE_ERROR;
+    }
 
     wc_ForceZero(expectedHmac, sizeof(expectedHmac));
     wc_ForceZero(th1SigHash, sizeof(th1SigHash));
+    return rc;
+}
+
+int wolfSPDM_ParseKeyExchangeRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
+{
+    int rc = wolfSPDM_ProcessKeyExchangeRsp(ctx, buf, bufSz);
+
+    if (rc != WOLFSPDM_SUCCESS && ctx != NULL && ctx->flags.ephemeralKeyInit) {
+        wolfSPDM_ClearHandshakeSecrets(ctx);
+    }
     return rc;
 }
 
@@ -631,24 +706,12 @@ int wolfSPDM_ParseFinishRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
 
     if (buf[1] == SPDM_FINISH_RSP) {
         int addRc;
-        word32 rspMsgLen = 4;
+        word32 rspMsgLen;
 
-        /* SPDM 1.4 adds OpaqueLength(2) + OpaqueData(var) to FINISH_RSP */
-        if (ctx->spdmVersion >= SPDM_VERSION_14) {
-            word16 opaqueLen;
-            if (bufSz < 6) {
-                return WOLFSPDM_E_BUFFER_SMALL;
-            }
-            opaqueLen = SPDM_Get16LE(&buf[4]);
-            if (opaqueLen > WOLFSPDM_FINISH_OPAQUE_MAX) {
-                return WOLFSPDM_E_INVALID_ARG;
-            }
-            rspMsgLen = 4 + 2 + opaqueLen;
-            if (bufSz < rspMsgLen) {
-                return WOLFSPDM_E_BUFFER_SMALL;
-            }
+        addRc = wolfSPDM_FinishRspLen(ctx, buf, bufSz, &rspMsgLen);
+        if (addRc != WOLFSPDM_SUCCESS) {
+            return addRc;
         }
-
         /* Add FINISH_RSP (header + OpaqueData for 1.4) to transcript */
         addRc = wolfSPDM_TranscriptAdd(ctx, buf, rspMsgLen);
         if (addRc != WOLFSPDM_SUCCESS) {
@@ -660,6 +723,7 @@ int wolfSPDM_ParseFinishRsp(WOLFSPDM_CTX* ctx, const byte* buf, word32 bufSz)
     }
 
     if (buf[1] == SPDM_ERROR) {
+        ctx->lastPeerErrorCode = buf[2];
         wolfSPDM_DebugPrint(ctx, "FINISH error: 0x%02x\n", buf[2]);
         return WOLFSPDM_E_PEER_ERROR;
     }

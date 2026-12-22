@@ -502,6 +502,7 @@ int wolfSPDM_VerifySignature(WOLFSPDM_CTX* ctx, const byte* hash, word32 hashSz,
 /* ----- ECDSA Signing (P-384) ----- */
 
 #ifdef WOLFSPDM_MUTUAL_AUTH
+#ifdef ECC_TIMING_RESISTANT
 int wolfSPDM_SignHash(WOLFSPDM_CTX* ctx, const byte* hash, word32 hashSz,
     byte* sig, word32* sigSz)
 {
@@ -571,4 +572,17 @@ int wolfSPDM_SignHash(WOLFSPDM_CTX* ctx, const byte* hash, word32 hashSz,
 
     return (rc == 0) ? WOLFSPDM_SUCCESS : WOLFSPDM_E_CRYPTO_FAIL;
 }
+#else
+/* An identity key never signs without timing resistance */
+int wolfSPDM_SignHash(WOLFSPDM_CTX* ctx, const byte* hash, word32 hashSz,
+    byte* sig, word32* sigSz)
+{
+    (void)hashSz;
+
+    if (ctx == NULL || hash == NULL || sig == NULL || sigSz == NULL) {
+        return WOLFSPDM_E_INVALID_ARG;
+    }
+    return WOLFSPDM_E_NOT_AVAILABLE;
+}
+#endif /* ECC_TIMING_RESISTANT */
 #endif /* WOLFSPDM_MUTUAL_AUTH */

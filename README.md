@@ -90,7 +90,7 @@ sudo ldconfig
 
 `--enable-sp` enables Single Precision math with optimized ECC P-384, required for SPDM Algorithm Set B on ARM64 and other constrained targets. `--enable-all` works as a superset.
 
-The responder and TCG builds sign with long-term identity keys, so they also require wolfSSL's default `--enable-harden` (`ECC_TIMING_RESISTANT`). Configure and the build reject a wolfSSL built with `--disable-harden`.
+The responder and TCG mutual authentication sign with long-term identity keys, which needs wolfSSL's default `--enable-harden` (`ECC_TIMING_RESISTANT`). With a wolfSSL built with `--disable-harden`, configure and the build reject the responder, and TCG builds leave out mutual authentication: `wolfSPDM_SetRequesterKeyPair` returns `WOLFSPDM_E_NOT_AVAILABLE`.
 
 For post-quantum support, build wolfSSL with `--enable-mldsa` (FIPS 204) and/or `--enable-mlkem` (FIPS 203). Use wolfSSL master or a release carrying the `wc_MlDsaKey` and `wc_MlKemKey` APIs. wolfSPDM auto-enables each when the linked wolfSSL provides it (`--disable-mldsa` / `--disable-mlkem` force them off); enabling both gives a fully post-quantum handshake (ML-KEM key exchange + ML-DSA authentication).
 

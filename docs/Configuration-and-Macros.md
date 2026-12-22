@@ -36,11 +36,14 @@ target without a clock, or before time sync, define
 `NO_ASN_TIME` or `NO_ASN_TIME_CHECK` skips them too. Chain signature, Key
 Usage, and CA path length checks still apply.
 
-Builds that sign with a long-term identity key (`WOLFSPDM_RESPONDER`, and
-`WOLFSPDM_MUTUAL_AUTH`, which TCG and the wolfTPM profile turn on) require
-wolfSSL's `ECC_TIMING_RESISTANT`. wolfSSL's default `--enable-harden` sets
-it. A `user_settings.h` build must define it, or the build stops with an
-`#error`.
+Signing with a long-term identity key requires wolfSSL's
+`ECC_TIMING_RESISTANT`. wolfSSL's default `--enable-harden` sets it; a
+`user_settings.h` build must define it. Without it, a `WOLFSPDM_RESPONDER`
+build stops with an `#error`. A `WOLFSPDM_MUTUAL_AUTH` build, which TCG and
+the wolfTPM profile turn on, leaves out the signing:
+`wolfSPDM_SetRequesterKeyPair` returns `WOLFSPDM_E_NOT_AVAILABLE`, and a
+connection fails if the responder requests mutual authentication. PSK
+sessions, and identity sessions without mutual authentication, still work.
 
 ## wolfTPM build profile
 

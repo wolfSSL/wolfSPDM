@@ -307,7 +307,8 @@ if test "x$enable_responder" = "xyes"; then
     AC_DEFINE([WOLFSPDM_RESPONDER], [1], [Enable the SPDM responder])
 fi
 
-# The responder and TCG mutual auth sign with long-term identity keys
+# The responder and TCG mutual auth sign with long-term identity keys. The
+# responder needs that; a TCG requester builds without mutual auth signing.
 if test "x$enable_responder" = "xyes" || test "x$enable_tcg" = "xyes"; then
     AC_MSG_CHECKING([for wolfSSL ECC timing resistance])
     AC_COMPILE_IFELSE([AC_LANG_PROGRAM([[
@@ -319,7 +320,9 @@ if test "x$enable_responder" = "xyes" || test "x$enable_tcg" = "xyes"; then
     ]], [[]])],
     [AC_MSG_RESULT([yes])],
     [AC_MSG_RESULT([no])
-     AC_MSG_ERROR([--enable-responder and --enable-tcg require wolfSSL built with --enable-harden (ECC_TIMING_RESISTANT)])])
+     AS_IF([test "x$enable_responder" = "xyes"],
+        [AC_MSG_ERROR([--enable-responder requires wolfSSL built with --enable-harden (ECC_TIMING_RESISTANT)])],
+        [AC_MSG_WARN([TCG mutual auth is not available: it requires wolfSSL built with --enable-harden (ECC_TIMING_RESISTANT)])])])
 fi
 
 AM_CONDITIONAL([BUILD_TCG], [test "x$enable_tcg" = "xyes"])

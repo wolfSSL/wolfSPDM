@@ -129,7 +129,8 @@ WOLFSPDM_API WOLFSPDM_MODE wolfSPDM_GetMode(WOLFSPDM_CTX* ctx);
 WOLFSPDM_API int wolfSPDM_SetResponderPubKey(WOLFSPDM_CTX* ctx,
     const byte* pubKey, word32 pubKeySz);
 #ifdef WOLFSPDM_MUTUAL_AUTH
-/* Set requester key pair for TCG mutual auth (privKey=48, pubKey=96 bytes) */
+/* Set requester key pair for TCG mutual auth (privKey=48, pubKey=96 bytes).
+ * WOLFSPDM_E_NOT_AVAILABLE when wolfSSL lacks ECC_TIMING_RESISTANT. */
 WOLFSPDM_API int wolfSPDM_SetRequesterKeyPair(WOLFSPDM_CTX* ctx,
     const byte* privKey, word32 privKeySz,
     const byte* pubKey, word32 pubKeySz);

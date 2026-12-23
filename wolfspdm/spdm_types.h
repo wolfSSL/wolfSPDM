@@ -198,9 +198,11 @@ extern "C" {
     #define WOLFSPDM_NO_CERT
 #endif
 /* MCTP records may carry up to 32 random bytes (DSP0277); the TCG binding
- * only pads to 16, and wolfTPM speaks nothing else */
+ * adds AppDataLength(2) and 1 to 16 of padding up to a multiple of 16, and
+ * wolfTPM speaks nothing else */
 #ifdef WOLFSPDM_PROFILE_TPM
-    #define WOLFSPDM_SECURED_PAD    16
+    #define WOLFSPDM_SECURED_PAD \
+        (((WOLFSPDM_XFER_MSG_SIZE + 2) % 16) < 2 ? 18 : 16)
 #else
     #define WOLFSPDM_SECURED_PAD    48
 #endif

@@ -1439,6 +1439,49 @@ static int test_tcg_secured_vendor_ack(void)
     TEST_PASS();
 }
 
+static int test_tcg_record_padding(void)
+{
+    static byte msg[WOLFSPDM_XFER_MSG_SIZE];
+    static byte out[WOLFSPDM_XFER_MSG_SIZE];
+    static byte enc[WOLFSPDM_XFER_MSG_SIZE + WOLFSPDM_AEAD_OVERHEAD];
+    WOLFSPDM_CTX peer;
+    word32 maxSz = (word32)sizeof(msg);
+    word32 i, encSz, outSz;
+    TEST_CTX_SETUP_V12();
+
+    printf("test_tcg_record_padding...\n");
+    ASSERT_SUCCESS(test_tcg_setup_session(ctx, &peer));
+    XMEMCPY(peer.rspDataKey, ctx->reqDataKey, sizeof(peer.rspDataKey));
+    XMEMCPY(peer.rspDataIv, ctx->reqDataIv, sizeof(peer.rspDataIv));
+    XMEMSET(msg, 0x5A, sizeof(msg));
+    /* The record Length field is 16 bits */
+    if (maxSz > 0xFFF0U - WOLFSPDM_AEAD_TAG_SIZE - 3U) {
+        maxSz = 0xFFF0U - WOLFSPDM_AEAD_TAG_SIZE - 3U;
+    }
+
+    /* Every alignment, for the smallest and the largest messages */
+    for (i = 0; i < 32; i++) {
+        word32 msgSz = (i < 16) ? i + 1 : maxSz - (i - 16);
+        word32 cipherSz;
+
+        encSz = (word32)sizeof(enc);
+        ASSERT_SUCCESS(wolfSPDM_EncryptInternal(ctx, msg, msgSz, enc, &encSz));
+        cipherSz = encSz - 14 - WOLFSPDM_AEAD_TAG_SIZE;
+        ASSERT_EQ(cipherSz % 16, 0, "Record is a multiple of 16");
+        TEST_ASSERT(cipherSz > 2 + msgSz && cipherSz <= 2 + msgSz + 16,
+            "Record carries 1 to 16 bytes of padding");
+        outSz = (word32)sizeof(out);
+        ASSERT_SUCCESS(wolfSPDM_DecryptInternal(&peer, enc, encSz, out,
+            &outSz));
+        ASSERT_EQ(outSz, msgSz, "Message size without padding");
+        ASSERT_EQ(XMEMCMP(out, msg, msgSz), 0, "Message content");
+    }
+
+    wolfSPDM_Free(&peer);
+    TEST_CTX_FREE();
+    TEST_PASS();
+}
+
 static int test_tcg_connect_requires_responder_key(void)
 {
     int rc;
@@ -3671,9 +3714,9 @@ static int test_secured_record_length_limit(void)
     ASSERT_EQ(encSz, 8 + 0xFFFF, "MCTP record size");
 #endif
 #ifdef WOLFSPDM_TCG
-    /* AppDataLen(2) + message, padded to 16 bytes, + tag */
+    /* AppDataLen(2) + message + at least 1 of padding, to 16 bytes, + tag */
     ctx->mode = WOLFSPDM_MODE_TCG;
-    maxSz = 0xFFF0U - WOLFSPDM_AEAD_TAG_SIZE - 2U;
+    maxSz = 0xFFF0U - WOLFSPDM_AEAD_TAG_SIZE - 3U;
     encSz = sizeof(enc);
     ASSERT_EQ(wolfSPDM_EncryptInternal(ctx, plain, maxSz + 1, enc, &encSz),
         WOLFSPDM_E_BUFFER_SMALL, "TCG record one byte too long");
@@ -7916,6 +7959,7 @@ int main(void)
     test_tcg_secured_vendor_reports_peer_error();
     test_tcg_clear_vendor_ack();
     test_tcg_secured_vendor_ack();
+    test_tcg_record_padding();
     test_tcg_connect_requires_responder_key();
     test_tcg_underflow();
 #endif

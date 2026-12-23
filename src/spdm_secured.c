@@ -74,7 +74,9 @@ static int wolfSPDM_EncryptRecord(WOLFSPDM_CTX* ctx, int appMsg,
          * IV XOR: Leftmost 8 bytes (bytes 0-7) with 8-byte LE sequence number
          */
         word32 unpadded = 2 + plainSz;
-        word32 padLen = (16 - (unpadded % 16)) % 16;
+        /* Always 1 to 16 bytes: Nuvoton NPCT75x rejects a record that
+         * carries no RandomData */
+        word32 padLen = 16 - (unpadded % 16);
         word32 encPayloadSz = unpadded + padLen;
 
         plainBufSz = encPayloadSz;
@@ -92,12 +94,10 @@ static int wolfSPDM_EncryptRecord(WOLFSPDM_CTX* ctx, int appMsg,
         SPDM_Set16LE(plainBuf, (word16)plainSz);
         XMEMCPY(&plainBuf[2], plain, plainSz);
         /* Fill RandomData with actual random bytes per Nuvoton spec */
-        if (padLen > 0) {
-            rc = wolfSPDM_GetRandom(ctx, &plainBuf[unpadded], padLen);
-            if (rc != WOLFSPDM_SUCCESS) {
-                wc_ForceZero(plainBuf, sizeof(plainBuf));
-                return rc;
-            }
+        rc = wolfSPDM_GetRandom(ctx, &plainBuf[unpadded], padLen);
+        if (rc != WOLFSPDM_SUCCESS) {
+            wc_ForceZero(plainBuf, sizeof(plainBuf));
+            return rc;
         }
 
         /* Build header/AAD: SessionID(4 LE) + SeqNum(8 LE) +

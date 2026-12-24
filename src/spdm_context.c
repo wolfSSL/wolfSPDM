@@ -196,12 +196,16 @@ int wolfSPDM_SetRequesterKeyPair(WOLFSPDM_CTX* ctx,
         return WOLFSPDM_E_INVALID_ARG;
     }
 
+#ifdef ECC_TIMING_RESISTANT
     XMEMCPY(ctx->reqPrivKey, privKey, privKeySz);
     ctx->reqPrivKeyLen = privKeySz;
     XMEMCPY(ctx->reqPubKey, pubKey, pubKeySz);
     ctx->flags.hasReqKeyPair = 1;
 
     return WOLFSPDM_SUCCESS;
+#else
+    return WOLFSPDM_E_NOT_AVAILABLE;
+#endif
 }
 #endif
 

@@ -2042,11 +2042,19 @@ static int test_set_requester_key_pair(void)
     TEST_ASSERT(wolfSPDM_SetRequesterKeyPair(ctx, privKey, 48, NULL, 96)
         != WOLFSPDM_SUCCESS, "NULL pubKey should fail");
 
+#ifdef ECC_TIMING_RESISTANT
     /* Valid call */
     ASSERT_SUCCESS(wolfSPDM_SetRequesterKeyPair(ctx, privKey, 48, pubKey, 96));
     ASSERT_EQ(ctx->flags.hasReqKeyPair, 1, "hasReqKeyPair not set");
     ASSERT_EQ(ctx->reqPrivKeyLen, 48, "privKey len wrong");
     TEST_ASSERT(memcmp(ctx->reqPrivKey, privKey, 48) == 0, "privKey mismatch");
+#else
+    /* No signing without timing resistance: the key is not stored */
+    ASSERT_EQ(wolfSPDM_SetRequesterKeyPair(ctx, privKey, 48, pubKey, 96),
+        WOLFSPDM_E_NOT_AVAILABLE, "key pair must be refused");
+    ASSERT_EQ(ctx->flags.hasReqKeyPair, 0, "hasReqKeyPair set");
+    ASSERT_EQ(ctx->reqPrivKeyLen, 0, "privKey stored");
+#endif
 
     TEST_CTX_FREE();
     TEST_PASS();
@@ -3115,6 +3123,10 @@ static int test_sign_hash_null_args(void)
         != WOLFSPDM_SUCCESS, "NULL sig");
     TEST_ASSERT(wolfSPDM_SignHash(ctx, hash, 48, sig, NULL)
         != WOLFSPDM_SUCCESS, "NULL sigSz");
+#ifndef ECC_TIMING_RESISTANT
+    ASSERT_EQ(wolfSPDM_SignHash(ctx, hash, 48, sig, &sigSz),
+        WOLFSPDM_E_NOT_AVAILABLE, "signing without timing resistance");
+#endif
 
     TEST_CTX_FREE();
     TEST_PASS();
@@ -3140,7 +3152,7 @@ static int test_verify_signature_null_args(void)
     TEST_PASS();
 }
 
-#ifdef WOLFSPDM_MUTUAL_AUTH
+#if defined(WOLFSPDM_MUTUAL_AUTH) && defined(ECC_TIMING_RESISTANT)
 static int test_sign_verify_roundtrip(void)
 {
     byte hash[48], sig[128];
@@ -8041,7 +8053,7 @@ int main(void)
     test_sign_hash_null_args();
 #endif
     test_verify_signature_null_args();
-#ifdef WOLFSPDM_MUTUAL_AUTH
+#if defined(WOLFSPDM_MUTUAL_AUTH) && defined(ECC_TIMING_RESISTANT)
     test_sign_verify_roundtrip();
 #endif
 

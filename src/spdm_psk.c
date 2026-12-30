@@ -316,8 +316,10 @@ int wolfSPDM_DeriveHandshakeKeysPsk(WOLFSPDM_CTX* ctx, const byte* th1Hash)
     XMEMSET(salt, 0xFF, sizeof(salt));
 
     /* HandshakeSecret = HKDF-Extract(0xFF-salt, PSK) */
+    PRIVATE_KEY_UNLOCK();
     rc = wc_HKDF_Extract(WC_SHA384, salt, sizeof(salt),
         ctx->psk, ctx->pskSz, ctx->handshakeSecret);
+    PRIVATE_KEY_LOCK();
     if (rc == 0) {
         rc = wolfSPDM_DeriveFromHandshakeSecret(ctx, th1Hash);
     }

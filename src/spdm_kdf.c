@@ -78,7 +78,9 @@ int wolfSPDM_HkdfExpandLabel(byte spdmVersion, const byte* secret, word32 secret
         infoLen += contextSz;
     }
 
+    PRIVATE_KEY_UNLOCK();
     rc = wc_HKDF_Expand(WC_SHA384, secret, secretSz, info, infoLen, out, outSz);
+    PRIVATE_KEY_LOCK();
     /* The context is a transcript hash */
     wc_ForceZero(info, sizeof(info));
 
@@ -194,9 +196,11 @@ int wolfSPDM_DeriveHandshakeKeys(WOLFSPDM_CTX* ctx, const byte* th1Hash)
     XMEMSET(salt, 0, sizeof(salt));
 
     /* HandshakeSecret = HKDF-Extract(zeros, sharedSecret) */
+    PRIVATE_KEY_UNLOCK();
     rc = wc_HKDF_Extract(WC_SHA384, salt, sizeof(salt),
         ctx->sharedSecret, ctx->sharedSecretSz,
         ctx->handshakeSecret);
+    PRIVATE_KEY_LOCK();
     if (rc != 0) {
         return WOLFSPDM_E_CRYPTO_FAIL;
     }
@@ -255,8 +259,10 @@ int wolfSPDM_DeriveAppDataKeys(WOLFSPDM_CTX* ctx)
 
         /* MasterSecret = HKDF-Extract(salt, 0^hashSize) */
         XMEMSET(zeroIkm, 0, sizeof(zeroIkm));
+        PRIVATE_KEY_UNLOCK();
         rc = wc_HKDF_Extract(WC_SHA384, salt, WOLFSPDM_HASH_SIZE,
             zeroIkm, WOLFSPDM_HASH_SIZE, masterSecret);
+        PRIVATE_KEY_LOCK();
         if (rc != 0) {
             rc = WOLFSPDM_E_CRYPTO_FAIL;
         }

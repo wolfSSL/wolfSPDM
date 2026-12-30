@@ -124,7 +124,7 @@ jobs:
           path: |
             config.log
             test/*.log
-            /tmp/spdm_emu_*.log
+            /tmp/spdm_emu_*
 
   # CHUNK_SEND / CHUNK_GET: a small DataTransferSize on either side
   spdm-emu-chunk:
@@ -221,4 +221,4 @@ jobs:
           path: |
             config.log
             test/*.log
-            /tmp/spdm_emu_*.log
+            /tmp/spdm_emu_*

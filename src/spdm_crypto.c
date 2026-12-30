@@ -212,8 +212,10 @@ int wolfSPDM_ComputeSharedSecret(WOLFSPDM_CTX* ctx,
     /* Compute ECDH shared secret */
     if (rc == 0) {
         ctx->sharedSecretSz = sizeof(ctx->sharedSecret);
+        PRIVATE_KEY_UNLOCK();
         rc = wc_ecc_shared_secret(WOLFSPDM_EPH_ECC(ctx), &peerKey,
             ctx->sharedSecret, &ctx->sharedSecretSz);
+        PRIVATE_KEY_LOCK();
         if (rc != 0) {
             wolfSPDM_DebugPrint(ctx, "ECDH shared_secret failed: %d\n", rc);
         }
@@ -322,9 +324,13 @@ int wolfSPDM_MlKemDecapsulate(WOLFSPDM_CTX* ctx, const byte* ct, word32 ctSz)
     else if (ctSz != expCtSz) {
         rc = WOLFSPDM_E_KEY_EXCHANGE;
     }
-    else if (wc_MlKemKey_Decapsulate(&ctx->ephemeral.mlkem, ctx->sharedSecret,
-            ct, ctSz) != 0) {
-        rc = WOLFSPDM_E_CRYPTO_FAIL;
+    else {
+        PRIVATE_KEY_UNLOCK();
+        if (wc_MlKemKey_Decapsulate(&ctx->ephemeral.mlkem, ctx->sharedSecret,
+                ct, ctSz) != 0) {
+            rc = WOLFSPDM_E_CRYPTO_FAIL;
+        }
+        PRIVATE_KEY_LOCK();
     }
     if (rc == WOLFSPDM_SUCCESS) {
         ctx->sharedSecretSz = ssSz;

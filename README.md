@@ -94,6 +94,8 @@ The responder and TCG mutual authentication sign with long-term identity keys, w
 
 For post-quantum support, build wolfSSL with `--enable-mldsa` (FIPS 204) and/or `--enable-mlkem` (FIPS 203). Use wolfSSL master or a release carrying the `wc_MlDsaKey` and `wc_MlKemKey` APIs. wolfSPDM auto-enables each when the linked wolfSSL provides it (`--disable-mldsa` / `--disable-mlkem` force them off); enabling both gives a fully post-quantum handshake (ML-KEM key exchange + ML-DSA authentication).
 
+With a wolfCrypt FIPS 140-3 module built with `WC_RNG_SEED_CB` (the usual case), register a seed source before `wolfSPDM_Init`, for example `wc_SetSeed_Cb(wc_GenerateSeed)`; without one `wolfSPDM_Init` returns `WOLFSPDM_E_CRYPTO_FAIL`. wolfSPDM unlocks private key reads around its own key exchange and key derivation, then locks them again, so the application makes no `wolfCrypt_SetPrivateKeyReadEnable_fips` call. For a FIPS build, contact [wolfSSL](https://www.wolfssl.com/contact/).
+
 ## Build
 
 ```bash

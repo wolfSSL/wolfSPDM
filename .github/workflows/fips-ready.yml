@@ -1,0 +1,130 @@
+name: FIPS Ready Test
+
+# Builds wolfSPDM against public wolfSSL FIPS Ready bundles, whose private key
+# reads are locked by default, then runs the spdm-emu handshake.
+
+on:
+  push:
+    branches: [ 'main', 'release/**' ]
+  pull_request:
+    branches: [ '**' ]
+  repository_dispatch:
+    types: [nightly-trigger]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fips-ready:
+    name: FIPS Ready ${{ matrix.bundle }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # 5.8.4 is an older FIPS v7 bundle; latest follows new releases
+        bundle: [ '5.8.4', 'latest' ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout the FIPS Ready fetch script
+        uses: actions/checkout@v4
+        with:
+          repository: wolfSSL/wolfProvider
+          # Pinned so only a reviewed fetch script runs here; bump to update it
+          ref: ba69be5b7b7ff2cb60f63cfa291be9cef4dbfc4b
+          path: wolfprovider
+          persist-credentials: false
+          sparse-checkout: scripts/fetch-fips-ready.sh
+          sparse-checkout-cone-mode: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf automake libtool cmake libmbedtls-dev
+
+      - name: Fetch the FIPS Ready bundle
+        env:
+          BUNDLE: ${{ matrix.bundle }}
+        run: |
+          VER="$BUNDLE"
+          if [ "$VER" = "latest" ]; then
+            VER=$(./wolfprovider/scripts/fetch-fips-ready.sh --latest)
+          fi
+          ./wolfprovider/scripts/fetch-fips-ready.sh "$VER" --dest "$RUNNER_TEMP"
+          echo "FIPS_READY_DIR=$RUNNER_TEMP/wolfssl-$VER-gplv3-fips-ready" >> "$GITHUB_ENV"
+
+      - name: Build wolfSSL FIPS Ready
+        run: |
+          cd "$FIPS_READY_DIR"
+          ./configure --enable-fips=ready --enable-ecc --enable-sha384 \
+                      --enable-aesgcm --enable-hkdf --enable-mldsa \
+                      --enable-mlkem --prefix=$HOME/wolfssl-install
+          make -j$(nproc)
+          ./fips-hash.sh
+          make -j$(nproc)
+          ./wolfcrypt/test/testwolfcrypt
+          make install
+
+      - name: Build and test wolfSPDM with every feature
+        run: |
+          export LD_LIBRARY_PATH=$HOME/wolfssl-install/lib
+          ./autogen.sh
+          ./configure --with-wolfssl=$HOME/wolfssl-install --enable-nuvoton \
+                      --enable-nations --enable-infineon --enable-psk \
+                      --enable-responder --enable-mlkem \
+                      ${{ matrix.bundle == 'latest' && '--enable-mldsa' || '' }}
+          make -j$(nproc)
+          make check
+          make distclean
+
+      - name: Build and test wolfSPDM
+        run: |
+          export LD_LIBRARY_PATH=$HOME/wolfssl-install/lib
+          ./configure --with-wolfssl=$HOME/wolfssl-install --enable-mlkem
+          make -j$(nproc)
+          make check
+
+      - name: Compute cache period
+        id: cache-period
+        run: echo "biweekly=$(( $(date +%s) / 1296000 ))" >> $GITHUB_OUTPUT
+
+      # Shares the cache of the SPDM Emulator Integration Test
+      - name: Cache spdm-emu
+        id: cache-spdm-emu
+        uses: actions/cache@v4
+        with:
+          path: ~/spdm-emu/build/bin
+          key: spdm-emu-ubuntu-24.04-${{ steps.cache-period.outputs.biweekly }}
+
+      - name: Build spdm-emu
+        if: steps.cache-spdm-emu.outputs.cache-hit != 'true'
+        run: |
+          cd ~
+          git clone --depth 1 --recursive https://github.com/DMTF/spdm-emu.git
+          cd spdm-emu
+          mkdir build && cd build
+          cmake -DARCH=x64 -DTOOLCHAIN=GCC -DTARGET=Release -DCRYPTO=mbedtls ..
+          make copy_sample_key
+          make -j$(nproc)
+
+      - name: Run SPDM emulator tests
+        run: |
+          export LD_LIBRARY_PATH=$HOME/wolfssl-install/lib:${{ github.workspace }}/.libs
+          export SPDM_EMU_PATH=$HOME/spdm-emu/build/bin
+          ./examples/spdm_test.sh
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fips-ready-${{ matrix.bundle }}
+          path: |
+            config.log
+            ${{ env.FIPS_READY_DIR }}/config.log
+            test/*.log
+            /tmp/spdm_emu_*

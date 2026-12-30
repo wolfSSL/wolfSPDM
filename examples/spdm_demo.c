@@ -20,6 +20,7 @@
     #include <config.h>
 #endif
 #include <wolfspdm/spdm.h>
+#include <wolfssl/wolfcrypt/random.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -604,6 +605,14 @@ int main(int argc, char* argv[])
             wolfSPDM_GetCtxSize());
         return 1;
     }
+
+#if defined(WC_RNG_SEED_CB) && defined(HAVE_HASHDRBG)
+    /* wolfCrypt FIPS builds have no default seed source */
+    if (wc_SetSeed_Cb(wc_GenerateSeed) != 0) {
+        fprintf(stderr, "ERROR: cannot set the RNG seed callback\n");
+        return 1;
+    }
+#endif
 
     if (tcp_connect(EMU_HOST, EMU_PORT) < 0) {
         fprintf(stderr, "ERROR: cannot connect to %s:%d (is spdm-emu running?)\n",

@@ -145,6 +145,28 @@ static int test_ecc_sign(WC_RNG* rng, const byte* priv, const byte* pub,
     return rc;
 }
 
+/* Scoped unlocks: a global one would hide a missing unlock in the library */
+static int test_ecc_export_private(ecc_key* key, byte* priv, word32* privSz)
+{
+    int rc;
+
+    PRIVATE_KEY_UNLOCK();
+    rc = wc_ecc_export_private_only(key, priv, privSz);
+    PRIVATE_KEY_LOCK();
+    return rc;
+}
+
+static int test_ecc_shared_secret(ecc_key* key, ecc_key* peer, byte* secret,
+    word32* secretSz)
+{
+    int rc;
+
+    PRIVATE_KEY_UNLOCK();
+    rc = wc_ecc_shared_secret(key, peer, secret, secretSz);
+    PRIVATE_KEY_LOCK();
+    return rc;
+}
+
 /* ----- Context Tests ----- */
 
 #ifdef WOLFSPDM_DYNAMIC_MEMORY
@@ -300,6 +322,79 @@ static int test_ephemeral_key_generation(void)
     TEST_CTX_FREE();
     TEST_PASS();
 }
+
+#if FIPS_VERSION_GE(5,1) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+#define TEST_LOCK_DEPTH() \
+    wolfCrypt_GetPrivateKeyReadEnable_fips(WC_KEYTYPE_ALL)
+
+/* Every derivation leaves the private key read depth as it found it */
+static int test_lock_depth_kept(WOLFSPDM_CTX* ctx, int depth)
+{
+    static byte tooLong[255 * WOLFSPDM_HASH_SIZE + 1];
+    byte x[WOLFSPDM_ECC_KEY_SIZE];
+    byte y[WOLFSPDM_ECC_KEY_SIZE];
+    byte th1[WOLFSPDM_HASH_SIZE];
+    word32 xSz = sizeof(x);
+    word32 ySz = sizeof(y);
+#if defined(WOLFSPDM_HAVE_MLKEM) && defined(WOLFSSL_WC_ML_KEM_768)
+    static byte ek[1184];
+    static const byte ct[1088];
+    word32 ekSz = sizeof(ek);
+#endif
+#ifdef WOLFSPDM_PSK
+    byte psk[WOLFSPDM_HASH_SIZE];
+#endif
+
+    XMEMSET(th1, 0x11, sizeof(th1));
+    ASSERT_SUCCESS(wolfSPDM_GenerateEphemeralKey(ctx));
+    ASSERT_SUCCESS(wolfSPDM_ExportEphemeralPubKey(ctx, x, &xSz, y, &ySz));
+    ASSERT_SUCCESS(wolfSPDM_ComputeSharedSecret(ctx, x, y));
+    ASSERT_EQ(TEST_LOCK_DEPTH(), depth, "ECDH restores the lock");
+    ASSERT_SUCCESS(wolfSPDM_DeriveHandshakeKeys(ctx, th1));
+    ASSERT_SUCCESS(wolfSPDM_DeriveAppDataKeys(ctx));
+    ASSERT_EQ(TEST_LOCK_DEPTH(), depth, "HKDF restores the lock");
+    ASSERT_EQ(wolfSPDM_HkdfExpandLabel(SPDM_VERSION_12, th1, sizeof(th1),
+        SPDM_LABEL_KEY, NULL, 0, tooLong, sizeof(tooLong)),
+        WOLFSPDM_E_CRYPTO_FAIL, "HKDF output past 255 blocks");
+    ASSERT_EQ(TEST_LOCK_DEPTH(), depth, "Failed HKDF restores the lock");
+#if defined(WOLFSPDM_HAVE_MLKEM) && defined(WOLFSSL_WC_ML_KEM_768)
+    /* Implicit rejection still derives a secret from a bogus ciphertext */
+    ctx->kemAlgSel = SPDM_KEM_ALGO_ML_KEM_768;
+    ASSERT_SUCCESS(wolfSPDM_GenerateMlKemKey(ctx, ek, &ekSz));
+    ASSERT_SUCCESS(wolfSPDM_MlKemDecapsulate(ctx, ct, sizeof(ct)));
+    ASSERT_EQ(TEST_LOCK_DEPTH(), depth, "ML-KEM restores the lock");
+#endif
+#ifdef WOLFSPDM_PSK
+    XMEMSET(psk, 0x22, sizeof(psk));
+    ASSERT_SUCCESS(wolfSPDM_SetPSK(ctx, psk, sizeof(psk), NULL, 0));
+    ASSERT_SUCCESS(wolfSPDM_DeriveHandshakeKeysPsk(ctx, th1));
+    ASSERT_EQ(TEST_LOCK_DEPTH(), depth, "PSK restores the lock");
+#endif
+    return 0;
+}
+
+static int test_private_key_lock_balance(void)
+{
+    int rc;
+    TEST_CTX_SETUP_V12();
+
+    printf("test_private_key_lock_balance...\n");
+    rc = test_lock_depth_kept(ctx, 0);
+    if (rc == 0) {
+        PRIVATE_KEY_UNLOCK();
+        rc = test_lock_depth_kept(ctx, 1);
+    }
+    /* Relock fully so a failure here cannot hide one in a later test */
+    while (TEST_LOCK_DEPTH() > 0) {
+        PRIVATE_KEY_LOCK();
+    }
+    TEST_CTX_FREE();
+    if (rc != 0) {
+        return rc;
+    }
+    TEST_PASS();
+}
+#endif
 
 /* ----- KDF Tests ----- */
 
@@ -765,7 +860,7 @@ static int test_key_exchange_rsp_hmac_check(void)
      * and responder (for parse verification) */
     ASSERT_SUCCESS(wc_ecc_init(&ltKey));
     ASSERT_SUCCESS(wc_ecc_make_key(&ctx->rng, 48, &ltKey));
-    ASSERT_SUCCESS(wc_ecc_export_private_only(&ltKey, ltPriv, &ltPrivSz));
+    ASSERT_SUCCESS(test_ecc_export_private(&ltKey, ltPriv, &ltPrivSz));
     ASSERT_SUCCESS(wc_ecc_export_public_raw(&ltKey,
         ltPubX, &ltPubXSz, ltPubY, &ltPubYSz));
     if (ltPrivSz < 48) {
@@ -851,7 +946,7 @@ static int test_key_exchange_rsp_hmac_check(void)
     ASSERT_SUCCESS(wc_ecc_init(&ourPubKey));
     ASSERT_SUCCESS(wc_ecc_import_unsigned(&ourPubKey,
         ourPubX, ourPubY, NULL, ECC_SECP384R1));
-    ASSERT_SUCCESS(wc_ecc_shared_secret(&respEphem, &ourPubKey,
+    ASSERT_SUCCESS(test_ecc_shared_secret(&respEphem, &ourPubKey,
         sharedSecret, &sharedSz));
     wc_ecc_free(&ourPubKey);
     if (sharedSz < 48) {
@@ -3166,7 +3261,7 @@ static int test_sign_verify_roundtrip(void)
     /* Generate a P-384 key pair */
     ASSERT_SUCCESS(wc_ecc_init(&ecKey));
     ASSERT_SUCCESS(wc_ecc_make_key(&ctx->rng, 48, &ecKey));
-    ASSERT_SUCCESS(wc_ecc_export_private_only(&ecKey, privKey, &privSz));
+    ASSERT_SUCCESS(test_ecc_export_private(&ecKey, privKey, &privSz));
     ASSERT_SUCCESS(wc_ecc_export_public_raw(&ecKey, pubKeyX, &xSz,
         pubKeyY, &ySz));
     wc_ecc_free(&ecKey);
@@ -4514,7 +4609,7 @@ static int test_responder_identity_roundtrip(int fineGrained)
     ASSERT_SUCCESS(wc_ecc_init(&idKey));
     ASSERT_SUCCESS(wc_ecc_make_key(&req.rng, WOLFSPDM_ECC_KEY_SIZE,
         &idKey));
-    ASSERT_SUCCESS(wc_ecc_export_private_only(&idKey, idPriv, &idPrivSz));
+    ASSERT_SUCCESS(test_ecc_export_private(&idKey, idPriv, &idPrivSz));
     ASSERT_SUCCESS(wc_ecc_export_public_raw(&idKey, idPubX, &idPubXSz,
         idPubY, &idPubYSz));
     wc_ecc_free(&idKey);
@@ -4680,7 +4775,7 @@ static int test_responder_key_exchange_envelope(void)
     ASSERT_SUCCESS(wc_ecc_init(&idKey));
     ASSERT_SUCCESS(wc_ecc_make_key(&req.rng, WOLFSPDM_ECC_KEY_SIZE,
         &idKey));
-    ASSERT_SUCCESS(wc_ecc_export_private_only(&idKey, idPriv, &idPrivSz));
+    ASSERT_SUCCESS(test_ecc_export_private(&idKey, idPriv, &idPrivSz));
     ASSERT_SUCCESS(wc_ecc_export_public_raw(&idKey, idPub, &idPubXSz,
         idPub + WOLFSPDM_ECC_KEY_SIZE, &idPubYSz));
     wc_ecc_free(&idKey);
@@ -4750,7 +4845,7 @@ static int test_responder_failed_handshake_cleanup(void)
     ASSERT_SUCCESS(wc_ecc_init(&idKey));
     ASSERT_SUCCESS(wc_ecc_make_key(&req.rng, WOLFSPDM_ECC_KEY_SIZE,
         &idKey));
-    ASSERT_SUCCESS(wc_ecc_export_private_only(&idKey, idPriv, &idPrivSz));
+    ASSERT_SUCCESS(test_ecc_export_private(&idKey, idPriv, &idPrivSz));
     ASSERT_SUCCESS(wc_ecc_export_public_raw(&idKey, idPub, &idPubXSz,
         idPub + WOLFSPDM_ECC_KEY_SIZE, &idPubYSz));
     wc_ecc_free(&idKey);
@@ -4849,7 +4944,7 @@ static int test_tcg_mode_connect_roundtrip(void)
     ASSERT_SUCCESS(wolfSPDM_RespInit(rctx));
     ASSERT_SUCCESS(wc_ecc_init(&idKey));
     ASSERT_SUCCESS(wc_ecc_make_key(&req.rng, WOLFSPDM_ECC_KEY_SIZE, &idKey));
-    ASSERT_SUCCESS(wc_ecc_export_private_only(&idKey, idPriv, &idPrivSz));
+    ASSERT_SUCCESS(test_ecc_export_private(&idKey, idPriv, &idPrivSz));
     ASSERT_SUCCESS(wc_ecc_export_public_raw(&idKey, idPubX, &idPubXSz,
         idPubY, &idPubYSz));
     wc_ecc_free(&idKey);
@@ -7914,6 +8009,9 @@ int main(void)
     !defined(NO_ASN_TIME_CHECK)
     ASSERT_SUCCESS(wc_SetTimeCb(test_certificate_clock));
 #endif
+#if defined(WC_RNG_SEED_CB) && defined(HAVE_HASHDRBG)
+    ASSERT_SUCCESS(wc_SetSeed_Cb(wc_GenerateSeed));
+#endif
     printf("===========================================\n");
     printf("wolfSPDM Unit Tests\n");
     printf("===========================================\n\n");
@@ -7933,6 +8031,9 @@ int main(void)
     /* Crypto tests */
     test_random_generation();
     test_ephemeral_key_generation();
+#if FIPS_VERSION_GE(5,1) && !defined(WOLFSSL_FIPS_DEV_NO_POST)
+    test_private_key_lock_balance();
+#endif
 
     /* KDF tests */
     test_hkdf_expand_label();

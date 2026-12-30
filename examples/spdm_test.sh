@@ -17,7 +17,7 @@ FAIL=0
 SKIP=0
 TOTAL=0
 EMU_PID=""
-EMU_LOG="/tmp/spdm_emu_$$.log"
+EMU_LOG=""
 
 # Colors (if terminal supports it)
 if [ -t 1 ]; then
@@ -146,7 +146,7 @@ start_emu() {
     fi
 
     # SPDM_EMU_ARGS adds responder options, e.g. --cap ...,CHUNK
-    (cd "$EMU_DIR" && ./spdm_responder_emu --ver "$ver" \
+    (cd "$EMU_DIR" && exec ./spdm_responder_emu --ver "$ver" \
         --hash SHA_384 --asym ECDSA_P384 \
         --dhe SECP_384_R1 --aead AES_256_GCM $SPDM_EMU_ARGS \
         >"$EMU_LOG" 2>&1) &
@@ -175,10 +175,24 @@ stop_emu() {
     fi
 }
 
+drop_log() {
+    [ -n "$EMU_LOG" ] && rm -f "$EMU_LOG"
+    EMU_LOG=""
+}
+
+# Leave a failed test's emulator log in place and print its path
+keep_log() {
+    if [ -s "$EMU_LOG" ]; then
+        echo "  Emulator log: $EMU_LOG"
+        EMU_LOG=""
+    fi
+    drop_log
+}
+
 # Cleanup on exit
 cleanup() {
     stop_emu
-    rm -f "$EMU_LOG"
+    drop_log
 }
 trap cleanup EXIT
 
@@ -192,7 +206,9 @@ run_test() {
     TOTAL=$((TOTAL + 1))
     echo "[$TOTAL] $name"
 
+    EMU_LOG=$(mktemp /tmp/spdm_emu_XXXXXX) || exit 1
     if ! start_emu "$emu_ver"; then
+        keep_log
         echo -e "  ${RED}FAIL (emulator start)${NC}"
         FAIL=$((FAIL + 1))
         echo ""
@@ -213,6 +229,11 @@ run_test() {
     fi
 
     stop_emu
+    if [ $rc -eq 0 ] || [ $rc -eq 77 ]; then
+        drop_log
+    else
+        keep_log
+    fi
     sleep 1  # Let port release
     echo ""
 }
